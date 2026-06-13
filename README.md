@@ -11,7 +11,7 @@ standard error metrics.
 ## Dataset
 **Ames Housing Dataset**
 - 2,930 residential property sales in Ames, Iowa
-- 80 features covering size, quality, condition, location, and construction details
+- 8 features covering size, quality, condition, location, and construction details
 - Target variable: `SalePrice` (USD)
 - Source: Kaggle — [Ames Housing Dataset](https://www.kaggle.com/datasets/prevek18/ames-housing-dataset)
 
@@ -51,8 +51,8 @@ GradientBoostingRegressor(
 
 | Model | MAE | RMSE | Train MAE | Test MAE | Gap |
 |---|---|---|---|---|---|
-| Linear Regression | $10,432 | $12,505 | $9,251 | $10,432 | $1,181 ✅ |
-| Gradient Boosting | $13,359 | $16,026 | $6,221 | $13,359 | $7,138 ⚠️ |
+| Linear Regression | $10,432 | $12,505 | $9,251 | $10,432 | $1,181  |
+| Gradient Boosting | $13,359 | $16,026 | $6,221 | $13,359 | $7,138  |
 
 ### Findings
 
