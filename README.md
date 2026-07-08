@@ -1,102 +1,134 @@
-# House Price Prediction
+# Multimodal ML — Housing Price Prediction Using Images + Tabular Data
 
-## Task Objective
-Predict residential house sale prices using property features such as living area,
-number of bedrooms, year built, and overall quality. The task involves data
-preprocessing, training regression models, and evaluating their performance using
-standard error metrics.
+## Objective
+Predict residential house sale prices by combining two types of input:
+- **House images** — exterior photographs processed through a CNN
+- **Tabular data** — structured features like square footage, bedrooms, and bathrooms
+
+The goal is to demonstrate multimodal machine learning, where visual and structured
+data are fused together into a single predictive model.
 
 ---
 
 ## Dataset
-**Ames Housing Dataset**
-- 2,930 residential property sales in Ames, Iowa
-- 8 features covering size, quality, condition, location, and construction details
-- Target variable: `SalePrice` (USD)
-- Source: Kaggle — [Ames Housing Dataset](https://www.kaggle.com/datasets/prevek18/ames-housing-dataset)
+**SoCal Housing Dataset**
+- Source: Kaggle — [ted8080/house-prices-and-images-socal](https://www.kaggle.com/datasets/ted8080/house-prices-and-images-socal)
+- 15,474 residential properties in Southern California
+- Price range: $195,000 — $2,000,000
+- Average price: $703,121
+- Split: 12,379 training / 3,095 test
 
-> Note: An alternative synthetic Kaggle dataset was initially tested but discarded
-> after analysis revealed near-zero correlation between all features and price,
-> indicating randomly generated data with no real predictive signal.
+**Tabular features used:**
+
+| Feature | Description |
+|---------|-------------|
+| sqft    | Interior square footage |
+| bed     | Number of bedrooms |
+| bath    | Number of bathrooms |
+| n_citi  | Numeric city identifier |
+
+**Image data:** One exterior photograph per property, stored as JPEGs matched
+to rows via `image_id`.
 
 ---
 
-## Models Applied
+## Methodology / Approach
 
-### 1. Linear Regression
-A baseline regression model that fits a linear equation to the data.
-Best suited for datasets with proportional, linear relationships between
-features and target.
+### 1. Tabular Preprocessing
+- Dropped `street` (unique per property, no learnable signal) and `citi`
+  (replaced by numeric `n_citi`)
+- Filled missing values with column median
+- Applied `StandardScaler` to numeric features
+- Target variable (`price`) normalised to units of $100k for training stability
 
-### 2. Gradient Boosting Regressor
-An ensemble method that builds trees sequentially, each correcting the
-errors of the previous. More powerful than Linear Regression for non-linear
-patterns, but requires careful tuning to avoid overfitting.
+### 2. Image Preprocessing
+- Resized all images to 224×224 pixels (ResNet requirement)
+- Normalised pixel values using ImageNet mean and standard deviation
+- Converted to PyTorch tensors
 
-**Final hyperparameters after tuning:**
-```python
-GradientBoostingRegressor(
-    n_estimators=300,
-    learning_rate=0.05,
-    max_depth=3,
-    subsample=0.75,
-    min_samples_leaf=20,
-    random_state=42
-)
+### 3. Model Architecture — Multimodal Fusion
+
+```
+House Image ──→ ResNet18 (pretrained) ──→ 512 image features ──┐
+                                                                 ├──→ Fusion layers ──→ Price
+Tabular Data ──→ Linear(4→64) → ReLU → Linear(64→32) ──────────┘
+                  32 tabular features
 ```
 
----
+- **Image branch:** ResNet18 pretrained on ImageNet, final classification
+  layer removed, outputs 512-dimensional feature vector. Last ResNet block
+  unfrozen for fine-tuning on house images.
+- **Tabular branch:** Two-layer neural network reducing 4 features to
+  32-dimensional representation.
+- **Fusion:** Concatenated features (544 total) passed through Linear(544→128)
+  → ReLU → Dropout(0.3) → Linear(128→1)
 
-## Key Results and Findings
+### 4. Training
+- Optimiser: Adam (lr=0.0005)
+- Loss function: MSELoss
+- Scheduler: ReduceLROnPlateau (patience=3, factor=0.5)
+- Epochs: 40
+- Batch size: 32
 
-| Model | MAE | RMSE | Train MAE | Test MAE | Gap |
-|---|---|---|---|---|---|
-| Linear Regression | $10,432 | $12,505 | $9,251 | $10,432 | $1,181  |
-| Gradient Boosting | $13,359 | $16,026 | $6,221 | $13,359 | $7,138  |
-
-### Findings
-
-- **Linear Regression won** despite being the simpler model. The Ames Housing
-  dataset has strong linear relationships (larger area and higher quality directly
-  drive price), which suits LR naturally.
-
-- **Gradient Boosting overfitted** — its training MAE was far lower than its test
-  MAE even after tuning, indicating it memorized training data rather than learning
-  generalizable patterns.
-
-- **Tuning reduced overfitting** but could not close the performance gap. GB's test
-  MAE improved from $16,465 (default) to $13,359 (tuned) through constrained
-  hyperparameters.
-
-- **The performance ceiling for GB** on this dataset is a feature engineering
-  problem, not a tuning problem. Creating interaction features (e.g. total square
-  footage, house age, rooms per sqft) would likely allow GB to surpass LR.
+### 5. Evaluation
+- Metrics: Mean Absolute Error (MAE) and Root Mean Squared Error (RMSE)
+- Predictions rescaled back to USD after evaluation
 
 ---
 
-## Preprocessing Steps
-1. Dropped non-predictive identifier column (`Id`)
-2. Filled numeric nulls with column median
-3. Filled categorical nulls with column mode
-4. One-hot encoded categorical features (`Location`, `Condition`, `Garage`)
-   using `drop_first=True` to avoid multicollinearity
-5. Applied `StandardScaler` to numeric features only — target variable
-   (`SalePrice`) was intentionally excluded from scaling
+## Key Results
+
+| Metric | Value     |
+|--------|-----------|
+| MAE    | $211,480  |
+| RMSE   | $288,434  |
 
 ---
 
-## Evaluation Metrics
+## Key Observations and Findings
 
-| Metric | Formula | Sensitivity to Outliers |
-|---|---|---|
-| MAE | Mean of absolute errors | Low — treats all errors equally |
-| RMSE | Square root of mean squared errors | High — penalizes large errors heavily |
+**1. Square footage was the strongest predictor (correlation: 0.58)**
+Larger properties commanded higher prices in a consistent, learnable pattern.
+Bathrooms (0.48) and bedrooms (0.35) added supporting signal.
+
+**2. n_citi contributed almost no signal (correlation: 0.05)**
+City names were encoded as arbitrary integers with no ordinal meaning.
+The model could not learn that one city is more expensive than another
+from a randomly assigned number. One-hot encoding city names or using
+median neighbourhood income would significantly improve location signal.
+
+**3. Images added context but faced quality limitations**
+Exterior real estate photos vary widely in angle, zoom, lighting, and
+quality. ResNet18, pretrained on clean ImageNet images, struggled to
+extract consistent visual features. Standardised interior images at fixed
+angles would yield stronger signal.
+
+**4. The model learned directional patterns but not precision**
+MAE of $211,480 on an average price of $703,121 represents ~30% average
+error. The architecture correctly learned that larger, higher-bathroom
+properties cost more but could not precisely pinpoint prices due to
+limited tabular features and noisy images.
+
+**5. Training loss decreased consistently (11.4 → 6.8 over 40 epochs)**
+indicating the model was genuinely learning rather than memorising,
+but had not fully converged — suggesting further improvement is possible
+with more epochs or richer features.
 
 ---
 
-## Conclusion
-For this dataset, **Linear Regression is the better model** due to the predominantly
-linear structure of the data. Gradient Boosting is a more powerful algorithm in
-general, but power without the right data characteristics leads to overfitting.
-The key lesson: always compare against a simple baseline before reaching for
-complex models.
+## What Would Improve Performance
+- Replace `n_citi` with meaningful location features (neighbourhood income,
+  school ratings, distance to city centre)
+- Add property age, lot size, and condition rating as tabular features
+- Use standardised interior images at consistent angles and lighting
+- Unfreeze more ResNet layers for deeper fine-tuning
+- Try a more powerful backbone (ResNet50, EfficientNet)
+
+---
+
+## Skills Demonstrated
+- Multimodal machine learning (image + tabular fusion)
+- Convolutional Neural Networks (CNNs) with transfer learning
+- PyTorch Dataset and DataLoader pipeline
+- Hyperparameter tuning and overfitting diagnosis
+- Regression modelling and evaluation (MAE, RMSE)
